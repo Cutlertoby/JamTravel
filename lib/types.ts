@@ -58,6 +58,27 @@ export interface Post {
   created_at: string;
 }
 
+// The only fields list views (homepage, category, search, related) need.
+// Full article text is ~15x larger, so lists must never fetch it. Typed
+// separately from Post so reading an unfetched field is a compile error, not
+// silently blank.
+export const SUMMARY_FIELDS = [
+  "id",
+  "title",
+  "slug",
+  "standfirst",
+  "category",
+  "primary_keyword",
+  "meta_description",
+  "read_time_minutes",
+  "image_url",
+  "site",
+  "status",
+  "created_at",
+] as const;
+
+export type PostSummary = Pick<Post, (typeof SUMMARY_FIELDS)[number]>;
+
 // ---------------------------------------------------------------------------
 // Site configuration — single place to tweak branding, nav, store links.
 // ---------------------------------------------------------------------------

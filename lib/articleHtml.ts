@@ -1,3 +1,4 @@
+import { normalizeSteps } from "./steps";
 import { SITE, APP_PROMO } from "@/lib/types";
 import { formatDate } from "@/lib/format";
 import type { Post } from "@/lib/types";
@@ -35,20 +36,20 @@ export function renderBlogHTML(p: Post, base: string, heroImage: string): string
   const tips = (p.tip_list || [])
     .map((t) => "      <li>" + esc(t) + "</li>")
     .join(NL);
+  const steps = normalizeSteps(p.steps);
   const stepsBlock =
-    p.steps && p.steps.length
+    steps.length
       ? "    <h2>Step-by-step</h2>" +
         NL +
         '    <ol class="steps-list">' +
         NL +
-        p.steps
+        steps
           .map(
             (s) =>
-              "      <li><strong>" +
-              esc(s.heading || "") +
-              "</strong><p>" +
-              esc(s.body || "") +
-              "</p></li>"
+              "      <li>" +
+              (s.heading ? "<strong>" + esc(s.heading) + "</strong>" : "") +
+              (s.body ? "<p>" + esc(s.body) + "</p>" : "") +
+              "</li>"
           )
           .join(NL) +
         NL +

@@ -162,6 +162,10 @@ middleware.ts           protects /admin/*
 
 ## Notes
 
+- Public pages refresh from Supabase at most once an hour, and lists fetch only
+  the fields in `SUMMARY_FIELDS` (`lib/types.ts`), so avoid `select=*` in lists.
+  Changes made in this site's admin show on its pages immediately; the sitemap,
+  and articles written straight to Supabase, can take up to an hour.
 - The admin password gate hides the dashboard UI. The real data boundary is your
   Supabase RLS — keep those policies tight.
 - Articles have no per-image field, so cards use on-brand gradient tiles and the
