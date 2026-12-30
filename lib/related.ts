@@ -97,7 +97,7 @@ export async function getCrossSiteLink(
     const res = await fetch(
       `${REST_BASE}/posts?select=slug,title,category,primary_keyword,site,created_at` +
         `&status=eq.published&site=in.(${inList})&order=created_at.desc&limit=200`,
-      { headers: supabaseHeaders(), next: { revalidate: 300 } }
+      { headers: supabaseHeaders(), next: { revalidate: 3600 } }
     );
     if (!res.ok) return null;
     rows = (await res.json()) as Post[];

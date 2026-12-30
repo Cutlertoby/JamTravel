@@ -1,3 +1,4 @@
+import { normalizeSteps } from "@/lib/steps";
 import type { Post } from "@/lib/types";
 import type { CrossSiteLink } from "@/lib/related";
 
@@ -18,7 +19,7 @@ export default function ArticleBody({
 }) {
   const intro = post.intro_paragraphs || [];
   const sections = post.sections || [];
-  const steps = post.steps || [];
+  const steps = normalizeSteps(post.steps);
   const tips = post.tip_list || [];
   const faqs = post.faqs || [];
   const closing = post.closing_paragraphs || [];
@@ -74,8 +75,8 @@ export default function ArticleBody({
           <ol className="steps-list">
             {steps.map((s, i) => (
               <li key={`step-${i}`}>
-                <strong>{s.heading}</strong>
-                <p>{s.body}</p>
+                {s.heading ? <strong>{s.heading}</strong> : null}
+                {s.body ? <p>{s.body}</p> : null}
               </li>
             ))}
           </ol>

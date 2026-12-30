@@ -1,52 +1,59 @@
 import { REST_BASE, supabaseHeaders } from "./supabase";
 import { categorySlug } from "./format";
-import { SITE_KEY } from "./types";
-import type { Post } from "./types";
+import { SITE_KEY, SUMMARY_FIELDS } from "./types";
+import type { Post, PostSummary } from "./types";
 
 // Public pages only ever read PUBLISHED posts. Drafts/approved/rejected stay
 // invisible to the world and are only reachable from the gated /admin area.
-//
-// Every query below is scoped to SITE_KEY. The posts table is shared across
-// sites, so without that filter one deployment would serve — and sitemap —
-// another site's articles, creating duplicate content across domains.
 
-const PUBLIC_SELECT = "*";
+// Shared posts table: without this filter a deployment would serve — and
+// sitemap — other sites' articles, duplicating content across domains.
 const SITE_FILTER = `site=eq.${SITE_KEY}`;
-const REVALIDATE = 60; // seconds — ISR-style caching for public pages
 
-async function restGet(path: string, revalidate = REVALIDATE): Promise<Post[]> {
+// Seconds between refreshes. Every refresh re-downloads from Supabase, so
+// keep this long; publishing from /admin clears the cache immediately via
+// POSTS_TAG. Pages export their own literal `revalidate`, which must match
+// (Next.js uses the lowest value on the page).
+const REVALIDATE = 3600;
+export const POSTS_TAG = "posts";
+
+// Every list shares one query, and so one cache entry.
+const LIST_LIMIT = 500;
+
+async function restGet<T>(path: string): Promise<T[]> {
   const res = await fetch(`${REST_BASE}/${path}`, {
     headers: supabaseHeaders(),
-    next: { revalidate },
+    next: { revalidate: REVALIDATE, tags: [POSTS_TAG] },
   });
   if (!res.ok) {
-    // Fail soft: an empty list renders an empty state instead of a 500.
-    console.error(
-      `Supabase GET failed (${res.status}): ${path} — ${await res
-        .text()
-        .catch(() => "")}`
-    );
-    return [];
+    // Throw rather than return []: a failed refresh then keeps serving the
+    // last good page, where an empty list would replace it with a blank
+    // homepage and 404 every article.
+    const body = await res.text().catch(() => "");
+    throw new Error(`Supabase GET failed (${res.status}): ${path} — ${body}`);
   }
-  return (await res.json()) as Post[];
+  return (await res.json()) as T[];
 }
 
-export async function getPublishedPosts(limit = 100): Promise<Post[]> {
-  return restGet(
-    `posts?select=${PUBLIC_SELECT}&status=eq.published&${SITE_FILTER}&order=created_at.desc&limit=${limit}`
+export async function getPublishedPosts(
+  limit = LIST_LIMIT
+): Promise<PostSummary[]> {
+  const rows = await restGet<PostSummary>(
+    `posts?select=${SUMMARY_FIELDS.join(",")}&status=eq.published&${SITE_FILTER}&order=created_at.desc&limit=${LIST_LIMIT}`
   );
+  return rows.slice(0, limit);
 }
 
 export async function getPostBySlug(slug: string): Promise<Post | null> {
   const enc = encodeURIComponent(slug);
-  const rows = await restGet(
-    `posts?select=${PUBLIC_SELECT}&status=eq.published&${SITE_FILTER}&slug=eq.${enc}&limit=1`
+  const rows = await restGet<Post>(
+    `posts?select=*&status=eq.published&${SITE_FILTER}&slug=eq.${enc}&limit=1`
   );
   return rows[0] ?? null;
 }
 
 export async function getAllPublishedSlugs(): Promise<string[]> {
-  const rows = await restGet(
+  const rows = await restGet<{ slug: string }>(
     `posts?select=slug&status=eq.published&${SITE_FILTER}&order=created_at.desc&limit=1000`
   );
   return rows.map((r) => r.slug).filter(Boolean);
@@ -54,7 +61,7 @@ export async function getAllPublishedSlugs(): Promise<string[]> {
 
 // Distinct categories present in published content, ordered by frequency.
 export async function getCategories(): Promise<string[]> {
-  const rows = await getPublishedPosts(500);
+  const rows = await getPublishedPosts();
   const counts = new Map<string, number>();
   for (const p of rows) {
     const c = (p.category || "").trim();
@@ -68,19 +75,19 @@ export async function getCategories(): Promise<string[]> {
 
 export async function getPostsByCategorySlug(slug: string): Promise<{
   label: string;
-  posts: Post[];
+  posts: PostSummary[];
 }> {
-  const all = await getPublishedPosts(500);
+  const all = await getPublishedPosts();
   const matched = all.filter((p) => categorySlug(p.category) === slug);
   const label = matched[0]?.category || "";
   return { label, posts: matched };
 }
 
 // Lightweight keyword/title search over published posts (server-side filter).
-export async function searchPublished(query: string): Promise<Post[]> {
+export async function searchPublished(query: string): Promise<PostSummary[]> {
   const q = query.trim().toLowerCase();
   if (!q) return [];
-  const all = await getPublishedPosts(500);
+  const all = await getPublishedPosts();
   return all.filter((p) => {
     const haystack = [
       p.title,
@@ -97,12 +104,12 @@ export async function searchPublished(query: string): Promise<Post[]> {
 }
 
 // Group a flat list into per-category buckets for the homepage sections.
-export function groupByCategory(posts: Post[]): {
+export function groupByCategory(posts: PostSummary[]): {
   label: string;
   slug: string;
-  posts: Post[];
+  posts: PostSummary[];
 }[] {
-  const map = new Map<string, Post[]>();
+  const map = new Map<string, PostSummary[]>();
   for (const p of posts) {
     const label = (p.category || "Uncategorized").trim();
     if (!map.has(label)) map.set(label, []);

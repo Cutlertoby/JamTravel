@@ -4,6 +4,7 @@
  * File must end in -background.js for Netlify to treat it as a background function
  */
 
+import { normalizeSteps } from "../../lib/steps.js";
 import Anthropic from "@anthropic-ai/sdk";
 
 const TAVILY_API_KEY    = process.env.TAVILY_API_KEY    || "";
@@ -316,7 +317,7 @@ Return EXACTLY this JSON shape with NO other text:
     {"h2": "heading", "paragraphs": ["para", "para"]}
   ],
   "pull_quote": "",
-  "steps": [],
+  "steps": ${plan.format.steps ? `[{"heading": "short imperative step title, no number", "body": "1-3 sentences"}]` : "[]"},
   "tip_list_heading": "a specific heading, not 'Tips for X'",
   "tip_list": ["tip"],
   "faqs": [{"question": "a real query someone types", "answer": "2-3 self-contained sentences"}],
@@ -343,6 +344,7 @@ Return EXACTLY this JSON shape with NO other text:
     .trim();
 
   const article = extractJson(text);
+  article.steps = normalizeSteps(article.steps);
   article.site = site; // never trust the model for routing
   article.status = "pending_review";
   return article;

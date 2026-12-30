@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import { REST_BASE, supabaseHeaders } from "@/lib/supabase";
 import { renderBlogHTML } from "@/lib/articleHtml";
 import { formatDate } from "@/lib/format";
+import { normalizeSteps } from "@/lib/steps";
 import ArticleBody from "@/components/ArticleBody";
-import { SITE, SITE_KEY, SITES } from "@/lib/types";
-import type { Post, PostStatus, Section } from "@/lib/types";
+import { SITE, SITE_KEY, SITES, SUMMARY_FIELDS } from "@/lib/types";
+import type { Post, PostStatus, PostSummary, Section } from "@/lib/types";
 
 type Tab =
   | "dashboard"
@@ -22,11 +23,14 @@ type Bucket = "pending_review" | "approved" | "published" | "rejected";
 // Anything that isn't explicitly approved/published/rejected (including the
 // pipeline's `pending_review`, a blank status, or a legacy `draft`) counts as
 // awaiting review.
-function statusOf(p: Post): Bucket {
+function statusOf(p: Pick<Post, "status">): Bucket {
   const s = (p.status || "").toLowerCase();
   if (s === "approved" || s === "published" || s === "rejected") return s;
   return "pending_review";
 }
+
+// The list only needs these; the full article is fetched when one is opened.
+const LIST_SELECT = SUMMARY_FIELDS.join(",");
 
 const STATUS_LABEL: Record<Bucket, string> = {
   pending_review: "Pending",
@@ -72,7 +76,9 @@ interface EditState {
   tipsText: string;
   stepsText: string;
   faqsText: string;
-  sections: { h2: string; parasText: string }[];
+  // `original` carries the fields the form doesn't show (button, heading link)
+  // so saving can't strip them. Absent on sections added in the form.
+  sections: { h2: string; parasText: string; original?: Section }[];
 }
 
 function toEditState(p: Post): EditState {
@@ -94,8 +100,8 @@ function toEditState(p: Post): EditState {
     introText: (p.intro_paragraphs || []).join("\n\n"),
     closingText: (p.closing_paragraphs || []).join("\n\n"),
     tipsText: (p.tip_list || []).join("\n"),
-    stepsText: (p.steps || [])
-      .map((s) => `${s.heading || ""} | ${s.body || ""}`)
+    stepsText: normalizeSteps(p.steps)
+      .map((s) => `${s.heading} | ${s.body}`)
       .join("\n"),
     faqsText: (p.faqs || [])
       .map((f) => `${f.question || ""} | ${f.answer || ""}`)
@@ -103,13 +109,18 @@ function toEditState(p: Post): EditState {
     sections: (p.sections || []).map((s) => ({
       h2: s.h2 || "",
       parasText: (s.paragraphs || []).join("\n\n"),
+      original: s,
     })),
   };
 }
 
 function editToPatch(e: EditState): Partial<Post> {
   const sections: Section[] = e.sections
-    .map((s) => ({ h2: s.h2.trim(), paragraphs: splitParas(s.parasText) }))
+    .map((s) => ({
+      ...s.original,
+      h2: s.h2.trim(),
+      paragraphs: splitParas(s.parasText),
+    }))
     .filter((s) => s.h2 || s.paragraphs.length);
   const rt = parseInt(e.read_time_minutes, 10);
   return {
@@ -209,7 +220,7 @@ function Icon({ name }: { name: string }) {
 
 export default function AdminDashboard() {
   const router = useRouter();
-  const [posts, setPosts] = useState<Post[]>([]);
+  const [posts, setPosts] = useState<PostSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [errored, setErrored] = useState(false);
   const [tab, setTab] = useState<Tab>("dashboard");
@@ -218,6 +229,9 @@ export default function AdminDashboard() {
   // anything created while it's set posts to that site instead.
   const [activeSite, setActiveSite] = useState<string>(SITE_KEY);
   const [openId, setOpenId] = useState<string | null>(null);
+  // Full row for openId. Preview, edit and export only ever read this, never
+  // the list row, which has no article text.
+  const [openPost, setOpenPost] = useState<Post | null>(null);
   const [editing, setEditing] = useState(false);
   const [edit, setEdit] = useState<EditState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -237,11 +251,11 @@ export default function AdminDashboard() {
     setErrored(false);
     try {
       const res = await fetch(
-        `${REST_BASE}/posts?select=*&site=eq.${activeSite}&order=created_at.desc`,
+        `${REST_BASE}/posts?select=${LIST_SELECT}&site=eq.${activeSite}&order=created_at.desc`,
         { headers: supabaseHeaders(), cache: "no-store" }
       );
       if (!res.ok) throw new Error(String(res.status));
-      setPosts((await res.json()) as Post[]);
+      setPosts((await res.json()) as PostSummary[]);
     } catch {
       setErrored(true);
       showToast("Could not load posts", "error");
@@ -255,7 +269,7 @@ export default function AdminDashboard() {
   }, [fetchPosts]);
 
   const byStatus = useMemo(() => {
-    const m: Record<Bucket, Post[]> = {
+    const m: Record<Bucket, PostSummary[]> = {
       pending_review: [],
       approved: [],
       published: [],
@@ -265,10 +279,43 @@ export default function AdminDashboard() {
     return m;
   }, [posts]);
 
-  const openPost = useMemo(
-    () => posts.find((p) => String(p.id) === openId) || null,
-    [posts, openId]
-  );
+  const openedId = openPost ? String(openPost.id) : null;
+  useEffect(() => {
+    if (!openId || openedId === openId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(
+          `${REST_BASE}/posts?select=*&id=eq.${encodeURIComponent(openId)}`,
+          { headers: supabaseHeaders(), cache: "no-store" }
+        );
+        if (!res.ok) throw new Error(String(res.status));
+        const [row] = (await res.json()) as Post[];
+        if (!row) throw new Error("not found");
+        if (!cancelled) setOpenPost(row);
+      } catch {
+        if (cancelled) return;
+        setOpenId(null);
+        showToast("Could not load article", "error");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [openId, openedId, showToast]);
+
+  // Public pages are cached for an hour, so clear them when something changes.
+  // Only this deployment's own cache can be cleared from here; other sites
+  // pick changes up on their next scheduled refresh.
+  async function refreshPublicSite() {
+    if (activeSite !== SITE_KEY) return;
+    try {
+      const res = await fetch("/admin/refresh", { method: "POST" });
+      if (!res.ok || res.redirected) throw new Error(String(res.status));
+    } catch {
+      showToast("Saved, but the live site may take up to an hour to update");
+    }
+  }
 
   async function patchPost(id: string | number, patch: Partial<Post>) {
     const res = await fetch(`${REST_BASE}/posts?id=eq.${id}`, {
@@ -296,6 +343,7 @@ export default function AdminDashboard() {
       if (!res.ok) throw new Error(String(res.status));
       const [created] = (await res.json()) as Post[];
       setPosts((prev) => [created, ...prev]);
+      setOpenPost(created);
       setOpenId(String(created.id));
       setEdit(toEditState(created));
       setEditing(true);
@@ -336,7 +384,7 @@ export default function AdminDashboard() {
     }
   }
 
-  async function setStatus(p: Post, status: PostStatus, label: string) {
+  async function setStatus(p: PostSummary, status: PostStatus, label: string) {
     setBusy(true);
     try {
       await patchPost(p.id, { status });
@@ -344,8 +392,8 @@ export default function AdminDashboard() {
         prev.map((x) => (String(x.id) === String(p.id) ? { ...x, status } : x))
       );
       showToast(label, "success");
-      setOpenId(null);
-      setEditing(false);
+      closeReader();
+      await refreshPublicSite();
     } catch {
       showToast("Update failed", "error");
     } finally {
@@ -364,8 +412,13 @@ export default function AdminDashboard() {
           String(x.id) === String(openPost.id) ? { ...x, ...patch } : x
         )
       );
+      // Skip if a different article was opened while this was saving.
+      setOpenPost((prev) =>
+        prev && prev.id === openPost.id ? { ...prev, ...patch } : prev
+      );
       showToast("Changes saved", "success");
       setEditing(false);
+      await refreshPublicSite();
     } catch {
       showToast("Save failed", "error");
     } finally {
@@ -430,6 +483,7 @@ export default function AdminDashboard() {
 
   function closeReader() {
     setOpenId(null);
+    setOpenPost(null);
     setEditing(false);
   }
 
@@ -592,7 +646,7 @@ export default function AdminDashboard() {
       </main>
 
       {/* Reader / editor overlay */}
-      {openPost ? (
+      {openId ? (
         <div
           className="reader-overlay"
           onClick={(e) => {
@@ -608,95 +662,101 @@ export default function AdminDashboard() {
             </div>
 
             <div className="reader-body">
-              {editing && edit ? (
+              {!openPost ? (
+                <div className="empty-state">
+                  <p>Loading…</p>
+                </div>
+              ) : editing && edit ? (
                 <EditForm edit={edit} setEdit={setEdit} />
               ) : (
                 <PreviewPane post={openPost} />
               )}
             </div>
 
-            <div className="reader-foot">
-              <div className="reader-actions">
-                {editing ? (
-                  <>
-                    <button
-                      className="btn btn-approve"
-                      onClick={saveEdits}
-                      disabled={busy}
-                    >
-                      Save changes
-                    </button>
-                    <button
-                      className="btn btn-secondary"
-                      onClick={() => setEditing(false)}
-                      disabled={busy}
-                    >
-                      Cancel
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    {statusOf(openPost) !== "published" ? (
-                      <button
-                        className="btn btn-publish"
-                        onClick={() =>
-                          setStatus(openPost, "published", "Published")
-                        }
-                        disabled={busy}
-                      >
-                        Publish
-                      </button>
-                    ) : null}
-                    {statusOf(openPost) === "pending_review" ? (
+            {openPost ? (
+              <div className="reader-foot">
+                <div className="reader-actions">
+                  {editing ? (
+                    <>
                       <button
                         className="btn btn-approve"
-                        onClick={() =>
-                          setStatus(openPost, "approved", "Approved")
-                        }
+                        onClick={saveEdits}
                         disabled={busy}
                       >
-                        Approve
+                        Save changes
                       </button>
-                    ) : null}
-                    {statusOf(openPost) !== "rejected" ? (
                       <button
-                        className="btn btn-reject"
-                        onClick={() =>
-                          setStatus(openPost, "rejected", "Rejected")
-                        }
+                        className="btn btn-secondary"
+                        onClick={() => setEditing(false)}
                         disabled={busy}
                       >
-                        Reject
+                        Cancel
                       </button>
-                    ) : null}
-                    <button className="btn btn-secondary" onClick={startEdit}>
-                      Edit
-                    </button>
-                  </>
-                )}
-              </div>
-
-              {!editing ? (
-                <div className="reader-actions">
-                  <button className="btn btn-secondary" onClick={copyHTML}>
-                    Copy HTML
-                  </button>
-                  <button className="btn btn-secondary" onClick={downloadHTML}>
-                    Download HTML
-                  </button>
-                  {statusOf(openPost) === "published" ? (
-                    <a
-                      className="btn btn-primary"
-                      href={`/article/${openPost.slug}`}
-                      target="_blank"
-                      rel="noopener"
-                    >
-                      View live
-                    </a>
-                  ) : null}
+                    </>
+                  ) : (
+                    <>
+                      {statusOf(openPost) !== "published" ? (
+                        <button
+                          className="btn btn-publish"
+                          onClick={() =>
+                            setStatus(openPost, "published", "Published")
+                          }
+                          disabled={busy}
+                        >
+                          Publish
+                        </button>
+                      ) : null}
+                      {statusOf(openPost) === "pending_review" ? (
+                        <button
+                          className="btn btn-approve"
+                          onClick={() =>
+                            setStatus(openPost, "approved", "Approved")
+                          }
+                          disabled={busy}
+                        >
+                          Approve
+                        </button>
+                      ) : null}
+                      {statusOf(openPost) !== "rejected" ? (
+                        <button
+                          className="btn btn-reject"
+                          onClick={() =>
+                            setStatus(openPost, "rejected", "Rejected")
+                          }
+                          disabled={busy}
+                        >
+                          Reject
+                        </button>
+                      ) : null}
+                      <button className="btn btn-secondary" onClick={startEdit}>
+                        Edit
+                      </button>
+                    </>
+                  )}
                 </div>
-              ) : null}
-            </div>
+
+                {!editing ? (
+                  <div className="reader-actions">
+                    <button className="btn btn-secondary" onClick={copyHTML}>
+                      Copy HTML
+                    </button>
+                    <button className="btn btn-secondary" onClick={downloadHTML}>
+                      Download HTML
+                    </button>
+                    {statusOf(openPost) === "published" ? (
+                      <a
+                        className="btn btn-primary"
+                        href={`/article/${openPost.slug}`}
+                        target="_blank"
+                        rel="noopener"
+                      >
+                        View live
+                      </a>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -733,7 +793,7 @@ function DashboardView({
   byStatus,
   total,
 }: {
-  byStatus: Record<Bucket, Post[]>;
+  byStatus: Record<Bucket, PostSummary[]>;
   total: number;
 }) {
   const stats = [
@@ -783,9 +843,9 @@ function ListView({
 }: {
   title: string;
   subtitle: string;
-  posts: Post[];
+  posts: PostSummary[];
   loading: boolean;
-  onOpen: (p: Post) => void;
+  onOpen: (p: PostSummary) => void;
 }) {
   return (
     <>
@@ -837,7 +897,7 @@ function ListView({
 }
 
 // ---- Keywords ----
-function KeywordsView({ posts }: { posts: Post[] }) {
+function KeywordsView({ posts }: { posts: PostSummary[] }) {
   return (
     <>
       <div className="page-header">

@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { formatDate, readTime, categorySlug, excerptFor } from "@/lib/format";
-import type { Post } from "@/lib/types";
+import type { PostSummary } from "@/lib/types";
 import { SITE } from "@/lib/types";
 import { articleImage } from "@/lib/images";
 
 export { articleImage };
 
-export async function Thumb({ post }: { post: Post }) {
+export async function Thumb({ post }: { post: PostSummary }) {
   const src = await articleImage(post);
   return (
     <span className="thumb">
@@ -19,7 +19,7 @@ export async function Thumb({ post }: { post: Post }) {
   );
 }
 
-function Kicker({ post }: { post: Post }) {
+function Kicker({ post }: { post: PostSummary }) {
   if (!post.category) return null;
   return (
     <div className="kicker-row">
@@ -34,7 +34,7 @@ function Kicker({ post }: { post: Post }) {
 }
 
 // Standard 4-up card with photo
-export async function Card({ post }: { post: Post }) {
+export async function Card({ post }: { post: PostSummary }) {
   return (
     <article className="card">
       <Link href={`/article/${post.slug}`} aria-label={post.title}>
@@ -54,7 +54,7 @@ export async function Card({ post }: { post: Post }) {
 }
 
 // Left-rail item: small square tile + headline
-export async function RailItem({ post }: { post: Post }) {
+export async function RailItem({ post }: { post: PostSummary }) {
   return (
     <article className="rail-item">
       <Link href={`/article/${post.slug}`} aria-label={post.title}>
@@ -72,7 +72,7 @@ export async function RailItem({ post }: { post: Post }) {
 }
 
 // Right-rail ranked item
-export function PopularItem({ post, rank }: { post: Post; rank: number }) {
+export function PopularItem({ post, rank }: { post: PostSummary; rank: number }) {
   return (
     <article className="popular-item">
       <div className="popular-rank">{rank}</div>
@@ -87,7 +87,7 @@ export function PopularItem({ post, rank }: { post: Post; rank: number }) {
 }
 
 // Featured hero
-export async function Hero({ post }: { post: Post }) {
+export async function Hero({ post }: { post: PostSummary }) {
   return (
     <article className="hero">
       <Link href={`/article/${post.slug}`} aria-label={post.title}>
@@ -111,7 +111,7 @@ export async function Hero({ post }: { post: Post }) {
 }
 
 // Secondary featured (under hero)
-export async function HeroSecondary({ post }: { post: Post }) {
+export async function HeroSecondary({ post }: { post: PostSummary }) {
   return (
     <article>
       <Link href={`/article/${post.slug}`} aria-label={post.title}>

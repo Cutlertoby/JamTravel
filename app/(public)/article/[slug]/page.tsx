@@ -12,7 +12,7 @@ import { Card, articleImage } from "@/components/cards";
 import { SITE, APP_PROMO, siteUrl } from "@/lib/types";
 import { formatDate, readTime, categorySlug } from "@/lib/format";
 
-export const revalidate = 60;
+export const revalidate = 3600;
 
 // Slugs that show the LocalPay eSIM offer CTA (with a direct app link)
 // instead of the default download CTA.

@@ -4,7 +4,7 @@ import { Card } from "@/components/cards";
 import { titleCaseFromSlug, categorySlug } from "@/lib/format";
 import { SITE } from "@/lib/types";
 
-export const revalidate = 60;
+export const revalidate = 3600;
 
 export async function generateStaticParams() {
   const cats = await getCategories();

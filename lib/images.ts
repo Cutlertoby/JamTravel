@@ -1,4 +1,4 @@
-import type { Post } from "@/lib/types";
+import type { PostSummary } from "@/lib/types";
 
 // Topically relevant article images via the Pexels API, keyed off each
 // article's primary_keyword (falling back to category, then a generic
@@ -9,12 +9,12 @@ import type { Post } from "@/lib/types";
 
 const cache = new Map<string, string>();
 
-function fallbackImage(post: Post, w: number, h: number): string {
+function fallbackImage(post: PostSummary, w: number, h: number): string {
   const seed = encodeURIComponent(post.slug || String(post.id) || "article");
   return `https://picsum.photos/seed/${seed}/${w}/${h}`;
 }
 
-function queryFor(post: Post): string {
+function queryFor(post: PostSummary): string {
   return (
     post.primary_keyword?.trim() ||
     post.category?.trim() ||
@@ -24,7 +24,7 @@ function queryFor(post: Post): string {
 }
 
 export async function articleImage(
-  post: Post,
+  post: PostSummary,
   w = 1200,
   h = 750
 ): Promise<string> {

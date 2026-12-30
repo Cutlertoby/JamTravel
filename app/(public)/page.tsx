@@ -9,7 +9,7 @@ import {
 } from "@/components/cards";
 import { SITE } from "@/lib/types";
 
-export const revalidate = 60;
+export const revalidate = 3600;
 
 export default async function HomePage() {
   const posts = await getPublishedPosts(100);

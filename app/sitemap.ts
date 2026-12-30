@@ -3,7 +3,7 @@ import { getAllPublishedSlugs, getCategories } from "@/lib/posts";
 import { categorySlug } from "@/lib/format";
 import { siteUrl } from "@/lib/types";
 
-export const revalidate = 300;
+export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = siteUrl();
